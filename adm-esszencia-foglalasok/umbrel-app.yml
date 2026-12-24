@@ -4,7 +4,7 @@ name: Esszencia Foglalások
 tagline: Időpontfoglalások kezelése az Esszencia weboldalhoz
 icon: https://raw.githubusercontent.com/adm32/esszencia-umbrel/main/assets/foglalasok-icon.svg
 category: productivity
-version: "2.0.0"
+version: "2.1.0"
 port: 4752
 description: >-
   Privát kezelőfelület az Esszencia Szépségműhely online időpontfoglalásaihoz.
@@ -38,6 +38,9 @@ gallery:
   - https://raw.githubusercontent.com/adm32/esszencia-umbrel/main/assets/foglalasok-2.jpg
   - https://raw.githubusercontent.com/adm32/esszencia-umbrel/main/assets/foglalasok-3.jpg
 releaseNotes: >-
+  2.1.0 – biztonsági frissítés. A távoli belépésnél az egyszerre küldött jelszópróbák is számítanak, egy idegen próbálkozó nem tudja kizárni a már ismert telefonokat, és e-mail jön, ha új eszköz lép be. Egy vendég legfeljebb 3 jövőbeli időpontot kérhet a weboldalon, így senki nem tudja teleírni a naptárat.
+
+
   2.0.0 – szebb és gyorsabb kezelőfelület. A naptár a szalon színeit kapta (zöld kijelölés, a mai nap bekarikázva), a kártyák
   és panelek lágy árnyékot kaptak. Az app fájljai tömörítve érkeznek (kb. harmadakkora letöltés), és ha nem változtak, a telefon
   nem tölti le őket újra. Az „e-mail küldés nincs beállítva” figyelmeztetés csak a Kérések fülön látszik. Javítás: a túl nagy

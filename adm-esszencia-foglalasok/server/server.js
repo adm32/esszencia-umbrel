@@ -22,6 +22,7 @@ const zlib = require('zlib');
 const mail = require('./lib/mail');
 const tpl = require('./lib/templates');
 const servicesList = require('./lib/services');
+const { attempt, clientIp, fromInternet, weakPassword } = require('./lib/tries');
 
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 const ADMIN_PORT = +process.env.ADMIN_PORT || 8080;
@@ -273,7 +274,21 @@ function readBody(req, limit) {
     req.on('error', reject);
   });
 }
-const clientIp = (req) => String(req.headers['cf-connecting-ip'] || (req.headers['x-forwarded-for'] || '').split(',')[0] || req.socket.remoteAddress || '').trim();
+
+/* Would this be one request too many? Without it somebody could fill the whole calendar. */
+const OPEN_PER_GUEST = 3; // future requests with the same phone number or e-mail address
+const WEB_PER_DAY = 40;   // requests from the website in 24 hours, far above a busy day
+const phoneKey = (p) => String(p || '').replace(/\D/g, '').slice(-9);
+function tooManyOpen(b) {
+  const today = now().date, dayAgo = new Date(Date.now() - 86400000).toISOString();
+  let open = 0, day = 0;
+  for (const x of db.bookings) {
+    if (x.source !== 'web') continue;
+    if (x.createdAt > dayAgo) day++;
+    if (x.date >= today && ACTIVE[x.status] && (phoneKey(x.phone) === phoneKey(b.phone) || x.email === b.email)) open++;
+  }
+  return open >= OPEN_PER_GUEST || day >= WEB_PER_DAY;
+}
 
 const publicBooking = (b) => ({ id: b.id, date: b.date, time: b.time, minutes: b.minutes });
 
@@ -349,6 +364,8 @@ async function publicApi(req, res) {
     if (Object.keys(errors).length) return send(res, 400, { error: 'invalid', fields: errors });
     if (!b.service.hu) { b.service.hu = 'Egyedi kérés'; b.service.local = b.service.local || b.service.hu; }
     autoPrice(b);
+
+    if (tooManyOpen(b)) return send(res, 429, { error: 'rate' });
 
     // Final check happens here, in one synchronous step – two people can never get the same time.
     const w = offerWindow();
@@ -622,13 +639,14 @@ async function adminApi(req, res, ctx) {
 
   // Remote-access password: only from the Umbrel-protected address, never through the tunnel.
   if (p === '/api/admin/remote' && req.method === 'POST') {
-    if (ctx.remote) return send(res, 403, { error: 'A távoli jelszót csak az Umbrelen keresztül lehet módosítani.' });
+    if (ctx.remote || fromInternet(req)) return send(res, 403, { error: 'A távoli jelszót csak az Umbrelen keresztül lehet módosítani.' });
     if (body.disable) { settings.remote = { ver: ((settings.remote && settings.remote.ver) || 0) + 1 }; saveSettings(); }
     else if (body.logoutAll) { if (remoteEnabled()) { settings.remote.ver++; saveSettings(); } }
     else {
       const pw = String(body.password || '');
       if (pw.length < 10) return send(res, 400, { error: 'A jelszó legyen legalább 10 karakter.' });
       if (pw.length > 200) return send(res, 400, { error: 'Túl hosszú jelszó.' });
+      if (weakPassword(pw)) return send(res, 400, { error: 'Ezt a jelszót könnyű kitalálni. Válassz mást, például három szót egymás után.' });
       setRemotePassword(pw);
     }
     return send(res, 200, { ok: true, settings: settingsForClient() });
@@ -863,14 +881,27 @@ function sessionCookie(req, value, maxAge) {
   // Cross-site writes are still blocked by the X-Esszencia header check.
   return COOKIE + '=' + value + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + maxAge + (isHttps(req) ? '; Secure' : '');
 }
-const loginFails = new Map();
-function tooManyFails(key, max, windowMs) {
-  const t = Date.now();
-  const arr = (loginFails.get(key) || []).filter((x) => t - x < windowMs);
-  loginFails.set(key, arr);
-  return arr.length >= max;
+/* A browser that knew the password once: it has its own limit on wrong tries, and an e-mail goes out about
+   browsers without it. A new password or "log out everywhere" makes every one of them unknown again. */
+const DEVICE = COOKIE + '_eszkoz';
+const DEVICE_DAYS = 365;
+function deviceCookie(req, id) {
+  const v = 'eszkoz.' + settings.remote.ver + '.' + id + '.' + (Date.now() + DEVICE_DAYS * 86400000);
+  return DEVICE + '=' + v + '.' + sign(v) + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + DEVICE_DAYS * 86400 + (isHttps(req) ? '; Secure' : '');
 }
-const addFail = (key) => { const a = loginFails.get(key) || []; a.push(Date.now()); loginFails.set(key, a); };
+function knownDevice(req) {
+  const p = String(cookies(req)[DEVICE] || '').split('.');
+  if (p.length !== 5 || !remoteEnabled()) return '';
+  const sig = Buffer.from(p[4]), good = Buffer.from(sign(p.slice(0, 4).join('.')));
+  if (sig.length !== good.length || !crypto.timingSafeEqual(sig, good)) return '';
+  return +p[1] === settings.remote.ver && +p[3] > Date.now() ? p[2] : '';
+}
+function newDeviceMail(country) {
+  const to = settings.notifyEmail || settings.smtp.user;
+  if (!smtpConfigured() || !to) return;
+  mail.send(settings.smtp, { from: settings.smtp.user, fromName: 'Esszencia · Foglalás', to, ...tpl.newDevice(now(), country) })
+    .catch((e) => console.error('[mail] new device:', e.message));
+}
 
 const LOGIN_FILES = { '/login': 'login.html', '/login.js': 'login.js', '/admin.css': 'admin.css', '/icon.svg': 'icon.svg', '/icon-192.png': 'icon-192.png', '/icon-512.png': 'icon-512.png', '/manifest.webmanifest': 'manifest.webmanifest' };
 
@@ -882,18 +913,19 @@ async function remoteApi(req, res) {
   if (p === '/api/login-info' && req.method === 'GET') return send(res, 200, { enabled: remoteEnabled() });
   if (p === '/api/login' && req.method === 'POST') {
     if (req.headers['x-esszencia'] !== '1') return send(res, 403, { error: 'forbidden' });
-    const ip = clientIp(req);
     if (!remoteEnabled()) return send(res, 403, { error: 'A távoli belépés nincs bekapcsolva. Az Umbrelen, a Beállításoknál lehet bekapcsolni.' });
-    if (tooManyFails('ip:' + ip, 8, 15 * 60000) || tooManyFails('all', 40, 3600000)) return send(res, 429, { error: 'Túl sok sikertelen próbálkozás. Próbáld újra 15 perc múlva.' });
     let body = {};
     try { body = await readBody(req, 4096); } catch (e) { return send(res, 400, { error: 'invalid' }); }
+    const device = knownDevice(req);
+    const giveBack = attempt(req, device);
+    if (!giveBack) return send(res, 429, { error: 'Túl sok sikertelen próbálkozás. Próbáld újra 15 perc múlva.' });
     if (!checkPassword(body.password)) {
-      addFail('ip:' + ip); addFail('all');
       await new Promise((r) => setTimeout(r, 600));
       return send(res, 401, { error: 'Hibás jelszó.' });
     }
-    loginFails.delete('ip:' + ip);
-    return send(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie(req, makeSession(), SESSION_DAYS * 86400) });
+    giveBack();
+    if (!device && fromInternet(req)) newDeviceMail(String(req.headers['cf-ipcountry'] || ''));
+    return send(res, 200, { ok: true }, { 'Set-Cookie': [sessionCookie(req, makeSession(), SESSION_DAYS * 86400), deviceCookie(req, device || crypto.randomBytes(9).toString('hex'))] });
   }
   if (p === '/api/logout' && req.method === 'POST') {
     if (req.headers['x-esszencia'] !== '1') return send(res, 403, { error: 'forbidden' });

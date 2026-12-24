@@ -4,7 +4,7 @@ name: Esszencia
 tagline: Az Esszencia Szépségműhely weboldala
 icon: https://raw.githubusercontent.com/adm32/esszencia-umbrel/main/assets/icon.svg
 category: social
-version: "2.0.0"
+version: "2.0.1"
 port: 4751
 description: >-
   Az Esszencia Szépségműhely · Beauty & Relax (Sénye) nyilvános weboldala.
@@ -35,6 +35,9 @@ gallery:
   - https://raw.githubusercontent.com/adm32/esszencia-umbrel/main/assets/gallery-3.jpg
   - https://raw.githubusercontent.com/adm32/esszencia-umbrel/main/assets/gallery-4.jpg
 releaseNotes: >-
+  2.0.1 – biztonsági frissítés: friss webszerver, és a böngésző mostantól csak titkosított kapcsolaton nyitja meg az oldalt.
+
+
   2.0.0 – megújult megjelenés, ugyanaz a hangulat. Nagyobb, dőlt betűs főcím és keretezett nyitókép, kártyás árlista,
   a Séance-élmény fotóval és idővonallal, négy új kép a galériában (összesen kilenc), kártyába rendezett elérhetőségek,
   görgetéskor finoman beúszó részek. Gyorsabb betöltés: a betűk és a logó harmadakkora fájlból jönnek, telefonon az első

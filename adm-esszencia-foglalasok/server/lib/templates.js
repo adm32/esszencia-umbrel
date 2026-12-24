@@ -228,4 +228,13 @@ function testEmail() {
   };
 }
 
-module.exports = { customerEmail, adminNotification, testEmail, dateLong, localToUtc, SALON };
+/** Somebody logged in from a browser never seen before. */
+function newDevice(t, country) {
+  const at = dateLong(t.date, 'hu') + ', ' + String(Math.floor(t.min / 60)).padStart(2, '0') + ':' + String(t.min % 60).padStart(2, '0');
+  const where = /^[A-Z]{2}$/.test(country) && country !== 'XX' ? ' Ország: ' + country + '.' : '';
+  const a = 'Új eszközről léptek be a Foglalásokba: ' + at + '.' + where;
+  const b = 'Ha te voltál, nincs teendőd. Ha nem, nyisd meg az appot az Umbrelen, és a Beállításoknál adj meg új jelszót: az mindenkit kiléptet.';
+  return { subject: 'Új eszköz lépett be a Foglalásokba', text: a + '\n\n' + b, html: htmlShell('<p style="margin:0 0 10px;"><b>' + a + '</b></p><p style="margin:0;">' + b + '</p>') };
+}
+
+module.exports = { newDevice, customerEmail, adminNotification, testEmail, dateLong, localToUtc, SALON };

@@ -9,7 +9,9 @@ services:
       # Private admin app: Umbrel's login screen stays ON (default).
 
   server:
-    image: node:22-alpine
+    image: node:22.24.0-alpine
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
     restart: on-failure
     stop_grace_period: 5s
     user: "1000:1000"
